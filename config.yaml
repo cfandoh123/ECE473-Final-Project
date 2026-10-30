@@ -1,0 +1,90 @@
+# Single source of truth for dates, grids and thresholds. No hard-coded dates in code.
+seed: 473
+
+paths:
+  data: data            # raw/, clean/, derived/ live under here (gitignored)
+  out: report/out       # figures and result tables
+
+# Archive coverage. The Polymarket-v1 archive ends at the CLOB V2 cutover (2026-04-28).
+# Extend `period.end` to 2026-09-30 once the Apr 28+ indexer / Dune export exists.
+period:
+  start: 2026-01-01
+  end: 2026-04-28       # inclusive (UTC day)
+
+sample:                 # 1-week sample every stage is developed against
+  start: 2026-03-02
+  end: 2026-03-08
+
+subperiods:             # pre-registered regime splits (venue changes)
+  - {name: pre_v2_fees, start: 2026-01-01, end: 2026-03-29}
+  - {name: fee_v2,      start: 2026-03-30, end: 2026-04-27}
+  - {name: clob_v2,     start: 2026-04-28, end: 2026-09-30}
+
+scope:
+  sports:
+    categories: [Sports]          # category_refined; includes esports and tennis
+    games_only: true              # keep single-game slugs (league-teamA-teamB-YYYY-MM-DD...)
+  crypto:
+    categories: [Crypto, Price Action]
+    asset_prefix: "^(btc|eth|sol|xrp|doge|bnb|hype|bitcoin|ethereum|solana|dogecoin|will-bitcoin|will-ethereum|will-solana|will-xrp)"
+    # intraday series excluded: 5m/15m/1h/4h up-down and hourly "...-3pm-et" markets
+    exclude_slug: "(updown-\\d+[mh]-|up-or-down-.*-\\d{1,2}(am|pm)-et$)"
+
+windows:
+  formation_days: 28
+  eval_days: 14
+  step_days: 14
+
+skill:
+  min_resolved_trades: 20
+  min_events: 10
+  n_draws: 1000
+  fdr_q: 0.10
+  fdr_method: bh                  # bh | storey
+  null_model: both                      # sign | fair | both (select only if both nulls are rejected)
+  exclude_market_makers: true
+  mm_maker_share: 0.80            # flag as MM if >= this share of notional is maker-side...
+  mm_two_sided_share: 0.50        # ...and >= this share of its events are traded in both directions
+  min_fill_usdc: 1.0              # ignore dust fills
+  power_edges_cents: [1, 3, 5, 10]
+
+sim:
+  # Historical timestamps are per Polygon block (~2 s), so the grid starts at one block.
+  delays_s: [2, 10, 30, 60, 300, 600]
+  sizes_usdc: [10, 100, 1000, 10000]
+  size_mode: fixed                # fixed USDC per copied signal | ratio of leader notional
+  default_size_usdc: 100
+  vwap_window_s: 30               # fill at VWAP of same-side real fills in [t+delay, t+delay+30s]
+  max_wait_s: 300                 # if none in that window, first same-side fill within this; else unfilled
+  min_leader_usdc: 10             # copy only leader signals of at least this notional
+  top_n: 20                       # leaderboard / volume baselines
+  n_random: 1000
+
+impact:                           # placeholder until Calvin fits it on book snapshots (Milestone II)
+  model: sqrt
+  coef: 0.01                      # price impact = coef * sqrt(size_usdc / ref_usdc)
+  ref_usdc: 1000
+  calibrated: false
+
+fees:
+  # Primary source: per-market Gamma feeSchedule {rate, exponent}; fee = C * rate * (p(1-p))^exponent.
+  # Fallback when Gamma has no schedule: by category and market creation date (verify against /fee-rate).
+  fallback:
+    - {category: crypto, from: 2026-03-06, rate: 0.25, exponent: 2}   # legacy crypto curve
+    - {category: crypto, from: 2026-03-30, rate: 0.07, exponent: 1}   # Fee Structure V2
+    - {category: sports, from: 2026-03-30, rate: 0.03, exponent: 1}
+    - {category: sports, from: 2026-07-10, rate: 0.05, exponent: 1}
+
+behavior:
+  gap_grid_s: [2, 10, 30, 60, 120, 300]
+  gap_s: 60                       # chosen by detector_recall(); re-pick if recall < 0.9
+  follow_window_s: 60
+  synthetic_n: 2000
+
+live:
+  leaderboard_periods: [day, week, month, all]
+  leaderboard_categories: [overall, sports, crypto, politics]
+  leaderboard_sort: [PNL, VOLUME]
+  leaderboard_limit: 1000
+  book_top_n: 200
+  book_interval_s: 5

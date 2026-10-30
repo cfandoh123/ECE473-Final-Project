@@ -1,0 +1,28 @@
+[project]
+name = "copytrade"
+version = "0.1.0"
+description = "Polymarket copy-trading study (ECE 473, project 5b)"
+requires-python = ">=3.11"
+dependencies = [
+  "polars>=1.0",
+  "pyarrow",
+  "duckdb",
+  "numpy",
+  "scipy",
+  "statsmodels",
+  "httpx",
+  "websockets",
+  "pyyaml",
+  "huggingface_hub",
+  "matplotlib",
+  "pandas",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["common*", "ingest*", "skill*", "sim*", "behavior*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
