@@ -3,6 +3,7 @@
 Does copying wallets selected by a skill test beat copying leaderboard, high-volume or random
 wallets, after delay, fees and price impact? And how do leaders change behaviour once followed?
 Project plan: `Polymarket Copy-Trading Project Plan.md`. Milestone I status: `report/milestone1.md`.
+What is done and what is left: `STATUS.md` (update it with every change).
 
 ## Quick start
 
