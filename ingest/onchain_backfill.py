@@ -1,12 +1,10 @@
-"""Post-Apr-28 fills (CLOB V2 exchange, pUSD collateral) - Milestone II, blocked on a data-source choice.
+"""Not used: superseded by the public Polymarket-v2 archive (ingest.hf_backfill, config `sources`).
 
-Options: (a) Dune export of polymarket_polygon.market_trades for the scoped conditions, or
-(b) our own OrderFilled indexer on a Polygon archive RPC (~$50-200/month): pull_fills(block_start,
-block_end) with checkpoints, then decode.decode_fill() into the same `fills` contract the archive
-backfill produces. Until then the sample period ends at the archive's 2026-04-28.
+Kept as the fallback if that archive stops updating: our own OrderFilled indexer on a Polygon
+archive RPC, pull_fills(block_start, block_end), decoded into the same `fills` contract.
 """
 from __future__ import annotations
 
 
 def pull_fills(block_start: int, block_end: int):
-    raise NotImplementedError("pick Dune export or own indexer for Apr 28 - Sep 30 (see module docstring)")
+    raise NotImplementedError("fills after Apr 28 come from the Polymarket-v2 archive (see module docstring)")

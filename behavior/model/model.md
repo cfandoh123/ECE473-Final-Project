@@ -1,4 +1,4 @@
-# Leader–copier execution game (Milestone I draft)
+# Leader–copier execution game
 
 Owner: Glen. Status: draft for team review; numbers in §5 come from `simulate.py`.
 
@@ -55,9 +55,9 @@ where $\phi(\delta) = \min(1, (n(\delta)+1)/k)$ is the share of the leader's ord
 
 | | Prediction | Data test | Status |
 |---|---|---|---|
-| P1 | As detectable copier mass rises, a skilled wallet's share of children below bot thresholds rises, and moderate visible splitting (2 ≤ k with child ≥ θ) falls. Behaviour becomes bimodal: sweeps or stealth. | Staggered event study around a wallet's first top-N leaderboard appearance (a jump in $m$). Outcomes per wallet-week: share of children < θ, share of mid-k visible parents, children per parent, `rel_clip`. Treatment intensity: excess followers (`copy_intensity`). | Outcomes and intensity computed (Milestone I); leaderboard rebuild and event study in Milestone II. |
-| P2 | Longer disclosure delay weakens P1: $\bar m$ rises with δ. | Cross-market: markets with a sports/game matching delay vs none. Cross-venue stretch goal: Kalshi (anonymised, δ = ∞). | Milestone II / stretch. |
-| P3 | Copier profit falls with delay δ and with crowding $m$. | The copy backtest's edge-versus-δ curve (H3), and copy PnL regressed on the leader's excess-follower count. | Delay grid run (Milestone I, preliminary); crowding regression in Milestone II. |
+| P1 | As detectable copier mass rises, a skilled wallet's share of children below bot thresholds rises, and moderate visible splitting (2 ≤ k with child ≥ θ) falls. Behaviour becomes bimodal: sweeps or stealth. | Staggered event study around a wallet's first top-N leaderboard appearance (a jump in $m$). Outcomes per wallet-week: share of children < θ, share of mid-k visible parents, children per parent, `rel_clip`. Treatment intensity: excess followers (`copy_intensity`). | Done (Milestone II): `behavior/event_study.py`, results in `report/milestone2.md` §5. Parent duration is added for the race case below. |
+| P2 | Longer disclosure delay weakens P1: $\bar m$ rises with δ. | Cross-market: markets with a sports/game matching delay vs none. Cross-venue stretch goal: Kalshi (anonymised, δ = ∞). | Not done: needs a clean source of per-market disclosure delay. Stretch goal. |
+| P3 | Copier profit falls with delay δ and with crowding $m$. | The copy backtest's edge-versus-δ curve (H3), and copy PnL regressed on the leader's excess-follower count. | Done (Milestone II): delay grid with fitted impact (`sim/grid.py`), crowding regression (`sim/crowding.py`). |
 
 **Calibration choices.** $\theta$: the copy-bot minimum-size filter. We use $10 USDC (`sim.min_leader_usdc`) and test $1–$50. $\Delta$: one block (about 2 s) up to the measured book-refill time from snapshots. $\lambda$, $\eta$: from the impact fit in Milestone II.
 

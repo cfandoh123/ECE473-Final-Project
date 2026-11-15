@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import polars as pl
 
 from common.config import load_config
-from common.execution import build_tape, exec_prices
+from common.execution import build_tape, exec_prices, hourly_volume, trailing_adv
 from common.fees import fee_expr
 from common.returns import settle_values
 
@@ -31,7 +31,8 @@ class CopySimulator:
         size = (pl.lit(float(self.size_usdc)) if self.size_mode == "fixed"
                 else pl.col("leader_usdc") * self.size_usdc)
         orders = signals.with_columns(size_usdc=size, t=pl.col("t").cast(pl.Float64))
-        ex = exec_prices(orders.select("order_id", "condition_id", "d", "t", "size_usdc"), tape, self.delay, cfg)
+        cols = ["order_id", "condition_id", "d", "t", "size_usdc"] + (["adv_usdc"] if "adv_usdc" in orders.columns else [])
+        ex = exec_prices(orders.select(cols), tape, self.delay, cfg)
         led = (signals.join(ex.select("order_id", "size_usdc", "exec_t", "vwap", "impact", "price", "filled"),
                             on="order_id")
                .with_columns(filled=pl.col("filled") & (pl.col("exec_t") * 1000 < end_ms))
@@ -57,3 +58,13 @@ def window_inputs(w, markets: pl.DataFrame, fills: pl.LazyFrame | None = None):
     tape = build_tape(fills)
     values = settle_values(fills, markets, hi).collect()
     return tape, values, hi
+
+
+def add_adv(signals: pl.DataFrame, w) -> pl.DataFrame:
+    """Each signal's market volume over the 24 h before its hour (the fitted impact's liquidity input)."""
+    import datetime as dt
+
+    hv = hourly_volume(w.eval_start - dt.timedelta(days=1), w.eval_end)
+    keys = signals.select("order_id", "condition_id", hour=pl.col("t") // 3600)
+    adv = trailing_adv(keys, hv).select("order_id", "adv_usdc")
+    return signals.join(adv, on="order_id", how="left")

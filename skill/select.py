@@ -7,6 +7,7 @@ data is read, so scores cannot see the evaluation window.
 """
 from __future__ import annotations
 
+import numpy as np
 import polars as pl
 
 from common.config import load_config
@@ -37,12 +38,21 @@ def score_window(w: Window, markets: pl.DataFrame | None = None, fills: pl.LazyF
     # FDR over the wallets a copier could follow (non-MM); MMs keep their p-values for reference.
     test = out.filter(~pl.col("is_mm"))
     qv, sel = benjamini_hochberg(test["p_value"].to_numpy(), s.fdr_q, s.fdr_method)
-    test = test.with_columns(q_value=pl.Series(qv), selected=pl.Series(sel) & (pl.col("mean_ret") > 0))
-    mm = out.filter(pl.col("is_mm")).with_columns(q_value=pl.lit(None, pl.Float64), selected=pl.lit(False))
+    _, sel_loose = benjamini_hochberg(test["p_value"].to_numpy(), s.robust_q, s.fdr_method)
+    test = test.with_columns(q_value=pl.Series(qv), selected=pl.Series(sel) & (pl.col("mean_ret") > 0),
+                             selected_q20=pl.Series(sel_loose) & (pl.col("mean_ret") > 0))
+    # Robustness: the same test over a smaller family, wallets with >= robust_min_events events.
+    big = test["n_events"].to_numpy() >= s.robust_min_events
+    sel_big = np.zeros(test.height, dtype=bool)
+    if big.any():
+        sel_big[big] = benjamini_hochberg(test["p_value"].to_numpy()[big], s.fdr_q, s.fdr_method)[1]
+    test = test.with_columns(selected_100ev=pl.Series(sel_big) & (pl.col("mean_ret") > 0))
+    mm = out.filter(pl.col("is_mm")).with_columns(q_value=pl.lit(None, pl.Float64), selected=pl.lit(False),
+                                                  selected_q20=pl.lit(False), selected_100ev=pl.lit(False))
     res = pl.concat([test, mm]).with_columns(window_id=pl.lit(w.window_id, pl.Int32))
     return res.select("window_id", "wallet", "n_trades", "n_resolved", "n_events", "notional", "pnl",
                       "mean_ret", "edge_per_share", "maker_share", "is_mm", "t_stat", "p_sign", "p_fair", "p_sign_mc", "p_fair_mc",
-                      "p_value", "q_value", "selected")
+                      "p_value", "q_value", "selected", "selected_q20", "selected_100ev")
 
 
 def run(windows: list[Window] | None = None) -> pl.DataFrame:
@@ -55,7 +65,8 @@ def run(windows: list[Window] | None = None) -> pl.DataFrame:
         sc = score_window(w, markets, events=ev)
         n_sel = sc["selected"].sum()
         print(f"window {w.window_id} ({w.form_start}..{w.form_end}): {sc.height:,} eligible, "
-              f"{sc['is_mm'].sum():,} MM, {n_sel} selected")
+              f"{sc['is_mm'].sum():,} MM, {n_sel} selected "
+              f"(q=0.2: {sc['selected_q20'].sum()}, 100+ events: {sc['selected_100ev'].sum()})")
         parts.append(sc)
     scores = pl.concat(parts)
     write_derived(scores, "wallet_scores")

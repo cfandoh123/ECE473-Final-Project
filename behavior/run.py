@@ -1,4 +1,4 @@
-"""Milestone I behaviour pipeline.
+"""Behaviour pipeline (the leaderboard rebuild and event study run after it, see the Makefile).
 
 1. Detector validation on the sample week: recall/purity by gap, chosen gap.
 2. Parent orders and wallet-week splitting metrics for the full period (needs only fills).
@@ -33,27 +33,31 @@ def validate_detector() -> float:
 
 
 def splitting(gap_s: float) -> pl.DataFrame:
-    """Week by week to bound memory; a parent can only be cut at a week boundary if it spans
-    midnight Monday UTC with gaps <= gap_s, which is negligible at gap_s = 60."""
+    """ISO week by ISO week (Monday to Sunday) to bound memory, so a wallet-week is never split
+    across chunks. A parent is cut at a week boundary only if it spans midnight Monday UTC with
+    gaps <= gap_s, which is negligible at gap_s = 60. A market's median child size (the rel_clip
+    reference) is taken within the week; most markets in scope trade within one week. Parents are
+    written per week under data/derived/parents/."""
     import datetime as dt
 
     cfg = load_config()
     start, end = cfg.date(cfg.period.start), cfg.date(cfg.period.end)
-    pars, chs, offset = [], [], 0
+    (cfg.data_dir / "derived" / "parents").mkdir(parents=True, exist_ok=True)
+    mets, n_par, n_split, offset = [], 0, 0, 0
     d = start
     while d <= end:
-        e = min(d + dt.timedelta(days=6), end)
+        e = min(d + dt.timedelta(days=6 - d.weekday()), end)
         par, ch = detect_parents(scan_table("fills", d, e), gap_s)
-        pars.append(par.with_columns(pl.col("parent_id") + offset))
-        chs.append(ch.with_columns(pl.col("parent_id") + offset))
+        par = par.with_columns(pl.col("parent_id") + offset)
+        write_derived(par, f"parents/{d}")
+        mets.append(split_metrics(par, ch, market_clip_sizes(ch)))
+        n_par += par.height
+        n_split += int((par["child_count"] > 1).sum())
         offset += int(par["parent_id"].max() or 0) + 1
         d = e + dt.timedelta(days=1)
-    par, ch = pl.concat(pars), pl.concat(chs)
-    write_derived(par, "parents")
-    met = split_metrics(par, ch, market_clip_sizes(ch))
+    met = pl.concat(mets)
     write_derived(met, "split_metrics")
-    print(f"{par.height:,} parents; {(par['child_count'] > 1).mean():.1%} split; "
-          f"{met.height:,} wallet-weeks")
+    print(f"{n_par:,} parents; {n_split / max(n_par, 1):.1%} split; {met.height:,} wallet-weeks")
     return met
 
 

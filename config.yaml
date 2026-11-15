@@ -5,11 +5,27 @@ paths:
   data: data            # raw/, clean/, derived/ live under here (gitignored)
   out: report/out       # figures and result tables
 
-# Archive coverage. The Polymarket-v1 archive ends at the CLOB V2 cutover (2026-04-28).
-# Extend `period.end` to 2026-09-30 once the Apr 28+ indexer / Dune export exists.
+# Fills: Polymarket-v1 archive (V1 exchange contracts, to 2026-04-28) plus Polymarket-v2
+# (V2 contracts, from 2026-04-03). The two cover different contracts, so overlap days take both.
 period:
   start: 2026-01-01
-  end: 2026-04-28       # inclusive (UTC day)
+  end: 2026-10-31       # inclusive (UTC day)
+
+# raw: the archive's raw OrderFilled layer (for reconciliation); exchanges: contracts whose
+# per-match summary rows the cleaned layer drops (standard CTF exchange, neg-risk exchange).
+sources:
+  - repo: TimeSeventeen/Polymarket-v1
+    dir: hf
+    start: 2026-01-01
+    end: 2026-04-28
+    raw: "OrderFilled/{d:%Y_%m}.parquet"
+    exchanges: ["0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e", "0xc5d563a36ae78145c45a50134d48a1215220f80a"]
+  - repo: TimeSeventeen/Polymarket-v2
+    dir: hf2
+    start: 2026-04-03
+    end: 2026-10-31
+    raw: "OrderFilled/{d:%Y_%m_%d}.parquet"
+    exchanges: ["0xe111180000d2663c0091e4f400237545b87b996b", "0xe2222d279d744050d28e00520010520000310f59"]
 
 sample:                 # 1-week sample every stage is developed against
   start: 2026-03-02
@@ -18,15 +34,15 @@ sample:                 # 1-week sample every stage is developed against
 subperiods:             # pre-registered regime splits (venue changes)
   - {name: pre_v2_fees, start: 2026-01-01, end: 2026-03-29}
   - {name: fee_v2,      start: 2026-03-30, end: 2026-04-27}
-  - {name: clob_v2,     start: 2026-04-28, end: 2026-09-30}
+  - {name: clob_v2,     start: 2026-04-28, end: 2026-10-31}
 
+# Scope is set from the market slug alone: the v2 archive's category_refined is the raw tag
+# (Soccer, Tennis, Esports... instead of Sports), so categories are not comparable across sources.
 scope:
   sports:
-    categories: [Sports]          # category_refined; includes esports and tennis
-    games_only: true              # keep single-game slugs (league-teamA-teamB-YYYY-MM-DD...)
+    game_slug: "-\\d{4}-\\d{2}-\\d{2}"   # single-game slugs (league-teamA-teamB-YYYY-MM-DD...)
   crypto:
-    categories: [Crypto, Price Action]
-    asset_prefix: "^(btc|eth|sol|xrp|doge|bnb|hype|bitcoin|ethereum|solana|dogecoin|will-bitcoin|will-ethereum|will-solana|will-xrp)"
+    asset_prefix: "^(btc|eth|sol|xrp|doge|bnb|hype|bitcoin|ethereum|solana|dogecoin|will-bitcoin|will-ethereum|will-solana|will-xrp)-"
     # intraday series excluded: 5m/15m/1h/4h up-down and hourly "...-3pm-et" markets
     exclude_slug: "(updown-\\d+[mh]-|up-or-down-.*-\\d{1,2}(am|pm)-et$)"
 
@@ -41,6 +57,8 @@ skill:
   n_draws: 1000
   fdr_q: 0.10
   fdr_method: bh                  # bh | storey
+  robust_q: 0.20                  # robustness rule 1: looser FDR level
+  robust_min_events: 100          # robustness rule 2: BH at fdr_q over wallets with >= this many events
   null_model: both                      # sign | fair | both (select only if both nulls are rejected)
   exclude_market_makers: true
   mm_maker_share: 0.80            # flag as MM if >= this share of notional is maker-side...
@@ -60,11 +78,16 @@ sim:
   top_n: 20                       # leaderboard / volume baselines
   n_random: 1000
 
-impact:                           # placeholder until Calvin fits it on book snapshots (Milestone II)
-  model: sqrt
-  coef: 0.01                      # price impact = coef * sqrt(size_usdc / ref_usdc)
+impact:
+  # power: fitted by ingest.impact.fit on archived books (data/derived/impact_params.json),
+  #   walk cost = exp(a) (S/1000)^b (adv/1e5)^c, adv = market USDC volume over the previous 24 h
+  # sqrt: the Milestone I placeholder, coef * sqrt(S / ref_usdc)
+  model: power
+  min_adv_usdc: 1000              # floor on trailing volume (thin markets)
+  ref_adv_usdc: 100000            # used when an order carries no trailing volume
+  max_impact: 0.5                 # cap, in event-price units
+  coef: 0.01
   ref_usdc: 1000
-  calibrated: false
 
 fees:
   # Primary source: per-market Gamma feeSchedule {rate, exponent}; fee = C * rate * (p(1-p))^exponent.

@@ -1,5 +1,5 @@
-"""Inference on copy results. Resampling is by market (condition), since trades in one market are
-correlated; Milestone II adds the stationary block bootstrap over windows, deflated Sharpe and PBO."""
+"""Inference on copy results within a window. Resampling is by market (condition), since trades in one
+market are correlated. Inference across windows and across rules is in sim.overfit."""
 from __future__ import annotations
 
 import numpy as np

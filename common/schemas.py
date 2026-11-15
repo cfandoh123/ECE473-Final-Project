@@ -85,6 +85,8 @@ SCHEMAS: dict[str, dict[str, pl.DataType]] = {
         "p_value": pl.Float64,           # the one used for FDR, per config skill.null
         "q_value": pl.Float64,
         "selected": pl.Boolean,
+        "selected_q20": pl.Boolean,
+        "selected_100ev": pl.Boolean,
     },
     "parents": {
         "wallet": pl.Utf8,

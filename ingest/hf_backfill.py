@@ -1,12 +1,17 @@
-"""Backfill fills and market metadata from the public Polymarket-v1 archive (Jan 1 - Apr 28, 2026).
+"""Backfill fills and market metadata from the public Polymarket archives (config `sources`).
 
-Source: huggingface.co/datasets/TimeSeventeen/Polymarket-v1, layer daily_aligned/ (standard binary
-markets, neg_risk = false, relayer/exchange summary rows already removed, one row per maker fill,
-UTC day files). Fields used: taker_direction is ground truth from the settlement leg; p_event / D
-put both outcome tokens on one event axis. The archive's fee_usdc is not a USDC fee (it equals 10%
-of shares on every row), so fees are recomputed with common.fees.
+Sources: huggingface.co/datasets/TimeSeventeen/Polymarket-v1 (V1 exchange contracts, to Apr 28) and
+Polymarket-v2 (V2 contracts, from Apr 3), layer daily_aligned/ (standard binary markets,
+neg_risk = false, relayer/exchange summary rows already removed, one row per maker fill, UTC day
+files). Both have the same schema. They index different contracts, so a day covered by both takes
+the union (no row appears in both). Fields used: taker_direction is ground truth from the settlement
+leg; p_event / D put both outcome tokens on one event axis. The archive's fee_usdc is not a USDC fee
+(it equals 10% of shares on every row), so fees are recomputed with common.fees.
 
-Post-Apr-28 fills (CLOB V2, pUSD) need the on-chain indexer or a Dune export: onchain_backfill.py.
+A day missing from a source's cleaned layer (v2 has no daily_aligned for Oct 29) is rebuilt from its
+raw OrderFilled layer with rebuild_from_raw(): drop the exchange summary rows, map tokens to markets
+and outcomes with the markets table, and put prices and taker direction on the event axis. On Oct 28,
+where both exist, the rebuild matches the cleaned layer to 1 row and $3 of $60M.
 """
 from __future__ import annotations
 
@@ -20,48 +25,97 @@ import polars as pl
 from common.config import load_config
 from common.io import write_table
 
-REPO = "TimeSeventeen/Polymarket-v1"
 LAYER = "daily_aligned"
 
 
-def raw_dir() -> Path:
-    return load_config().data_dir / "raw" / "hf" / LAYER
+def _sources(d: dt.date):
+    cfg = load_config()
+    return [s for s in cfg.sources if cfg.date(s.start) <= d <= cfg.date(s.end)]
+
+
+def raw_dir(src_dir: str = "hf") -> Path:
+    return load_config().data_dir / "raw" / src_dir / LAYER
+
+
+def rebuilt_path(src, d: dt.date) -> Path:
+    return raw_dir(src.dir).parent / f"{LAYER}_rebuilt" / f"{d:%Y_%m_%d}.parquet"
+
+
+def day_files(d: dt.date, existing: bool = True) -> list[Path]:
+    """Archive files for one UTC day, one per source covering it (a rebuilt file stands in for a
+    missing cleaned one)."""
+    fs = []
+    for s in _sources(d):
+        f = raw_dir(s.dir) / f"{d:%Y_%m_%d}.parquet"
+        fs.append(f if f.exists() or not rebuilt_path(s, d).exists() else rebuilt_path(s, d))
+    return [f for f in fs if f.exists()] if existing else fs
+
+
+def rebuild_from_raw(d: dt.date, src) -> Path:
+    """Cleaned-layer columns for one day from the raw OrderFilled layer (standard binary markets
+    already in the markets table)."""
+    from huggingface_hub import hf_hub_download
+
+    from common.io import scan_table
+
+    raw = raw_dir(src.dir).parent / src.raw.format(d=d)
+    if not raw.exists():
+        hf_hub_download(src.repo, src.raw.format(d=d), repo_type="dataset", local_dir=str(raw.parent.parent))
+    m = (scan_table("markets").select("condition_id", "token_ids", "question").collect()
+         .with_columns(seq=pl.int_ranges(1, 3)).explode("token_ids", "seq").rename({"token_ids": "asset_id"}))
+    con = duckdb.connect()
+    con.register("m", m.to_arrow())
+    ex = ",".join(f"'{a}'" for a in src.exchanges)
+    out = rebuilt_path(src, d)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    con.sql(f"""COPY (
+      SELECT r.token_asset_id AS asset_id, r.timestamp AS block_timestamp, r.price, r.maker, r.taker,
+             r.taker_direction, r.usdc_amount, m.condition_id, m.seq AS outcome_seq, m.question AS market_slug,
+             CASE WHEN m.seq = 1 THEN r.price ELSE 1 - r.price END AS p_event,
+             (CASE WHEN r.taker_direction = 'BUY' THEN 1 ELSE -1 END) * (CASE WHEN m.seq = 1 THEN 1 ELSE -1 END) AS D
+      FROM read_parquet('{raw}') r JOIN m ON m.asset_id = r.token_asset_id
+      WHERE lower(r.taker) NOT IN ({ex})) TO '{out}' (FORMAT parquet)""")
+    return out
 
 
 def day_file(d: dt.date) -> Path:
-    return raw_dir() / f"{d:%Y_%m_%d}.parquet"
+    """The first source's file for a day (reconciliation compares one source at a time)."""
+    return day_files(d, existing=False)[0]
 
 
 def download(start: dt.date, end: dt.date) -> None:
     from huggingface_hub import snapshot_download
 
     days = [start + dt.timedelta(i) for i in range((end - start).days + 1)]
-    pats = [f"{LAYER}/{d:%Y_%m_%d}.parquet" for d in days if not day_file(d).exists()]
-    if pats:
-        snapshot_download(REPO, repo_type="dataset", local_dir=str(raw_dir().parent),
-                          allow_patterns=pats, max_workers=8)
+    for src in load_config().sources:
+        pats = [f"{LAYER}/{d:%Y_%m_%d}.parquet" for d in days if src in _sources(d)
+                and not (raw_dir(src.dir) / f"{d:%Y_%m_%d}.parquet").exists()]
+        if pats:
+            snapshot_download(src.repo, repo_type="dataset", local_dir=str(raw_dir(src.dir).parent),
+                              allow_patterns=pats, max_workers=8)
 
 
 def scope_sql(cfg=None) -> str:
-    """SQL CASE assigning scope ('sports' | 'crypto' | NULL) from category_refined and slug."""
+    """SQL CASE assigning scope ('sports' | 'crypto' | NULL) from the market slug."""
     s = (cfg or load_config()).scope
-    sp = ",".join(f"'{c}'" for c in s.sports.categories)
-    cr = ",".join(f"'{c}'" for c in s.crypto.categories)
-    game = "AND regexp_matches(market_slug, '-\\d{4}-\\d{2}-\\d{2}')" if s.sports.games_only else ""
+    crypto = (f"regexp_matches(market_slug, '{s.crypto.asset_prefix}') "
+              f"AND NOT regexp_matches(market_slug, '{s.crypto.exclude_slug}')")
     return f"""CASE
-      WHEN category_refined IN ({sp}) {game} THEN 'sports'
-      WHEN category_refined IN ({cr}) AND regexp_matches(market_slug, '{s.crypto.asset_prefix}')
-           AND NOT regexp_matches(market_slug, '{s.crypto.exclude_slug}') THEN 'crypto'
+      WHEN {crypto} THEN 'crypto'
+      WHEN regexp_matches(market_slug, '{s.sports.game_slug}') THEN 'sports'
     END"""
+
+
+def _read(files: list[Path]) -> str:
+    return "read_parquet([" + ",".join(f"'{f}'" for f in files) + "], union_by_name = true)"
 
 
 def load_day(d: dt.date, con: duckdb.DuckDBPyConnection | None = None) -> pl.DataFrame:
     """Scoped fills for one UTC day, on the contract schema except fee_usdc (added after markets)."""
     con = con or duckdb.connect()
-    f = day_file(d)
     q = f"""
     WITH s AS (
-      SELECT *, {scope_sql()} AS scope FROM read_parquet('{f}')
+      SELECT *, {scope_sql()} AS scope FROM {_read(day_files(d))}
     ), k AS (
       SELECT *, row_number() OVER (PARTITION BY block_timestamp, asset_id, maker, taker, usdc_amount, price
                                    ORDER BY block_timestamp) AS dup_rank
@@ -83,9 +137,9 @@ def load_day(d: dt.date, con: duckdb.DuckDBPyConnection | None = None) -> pl.Dat
 def market_rows(days: list[dt.date], con: duckdb.DuckDBPyConnection | None = None) -> pl.DataFrame:
     """Archive metadata per scoped condition (frozen snapshot fields)."""
     con = con or duckdb.connect()
-    files = ",".join(f"'{day_file(d)}'" for d in days if day_file(d).exists())
+    files = [f for d in days for f in day_files(d)]
     q = f"""
-    WITH s AS (SELECT *, {scope_sql()} AS scope FROM read_parquet([{files}]))
+    WITH s AS (SELECT *, {scope_sql()} AS scope FROM {_read(files)})
     SELECT condition_id,
       max(CASE WHEN outcome_seq = 1 THEN asset_id END) AS token_1,
       max(CASE WHEN outcome_seq = 2 THEN asset_id END) AS token_2,
@@ -108,17 +162,22 @@ def run(start: dt.date, end: dt.date, fetch: bool = True, markets_only: bool = F
     if fetch:
         download(start, end)
     days = [start + dt.timedelta(i) for i in range((end - start).days + 1)]
+    missing = [(d, s) for d in days for s in _sources(d) if not day_files(d)
+               and not (raw_dir(s.dir) / f"{d:%Y_%m_%d}.parquet").exists()]
     con = duckdb.connect()
     con.sql("SET threads TO 8")
     meta = market_rows(days, con)
     markets = build_markets(meta)
     write_table(markets, "markets")
+    for d, s in missing:          # needs the markets table for token -> market mapping
+        print(f"{d}: no cleaned file in {s.repo}; rebuilding from its raw layer")
+        rebuild_from_raw(d, s)
     if markets_only:
         return
     fee_cols = markets.explode("token_ids").select(
         pl.col("token_ids").alias("token_id"), "fee_rate", "fee_exponent")
     for d in days:
-        if not day_file(d).exists():
+        if not day_files(d):
             print(f"skip {d}: no archive file")
             continue
         df = load_day(d, con).join(fee_cols, on="token_id", how="left")

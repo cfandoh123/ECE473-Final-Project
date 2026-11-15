@@ -2,7 +2,7 @@
 
 For each window: Spearman rank correlation between formation statistics and next-window returns
 for wallets active in both, a decile transition matrix, and the next-window return of each selection
-rule: FDR-selected, top-N formation PnL (what the public PnL leaderboard ranks on), top-N volume,
+rule: FDR-selected (plus the two robustness rules, q = 0.2 and 100+ events), top-N formation PnL (what the public PnL leaderboard ranks on), top-N volume,
 and all eligible non-MM wallets.
 """
 from __future__ import annotations
@@ -27,6 +27,8 @@ def rule_sets(scores: pl.DataFrame, top_n: int) -> dict[str, pl.Series]:
     cand = scores.filter(~pl.col("is_mm"))
     return {
         "fdr_selected": cand.filter(pl.col("selected"))["wallet"],
+        "fdr_q20": cand.filter(pl.col("selected_q20"))["wallet"],
+        "fdr_100ev": cand.filter(pl.col("selected_100ev"))["wallet"],
         "top_pnl": cand.sort("pnl", descending=True).head(top_n)["wallet"],
         "top_volume": cand.sort("notional", descending=True).head(top_n)["wallet"],
         "all_eligible": cand["wallet"],

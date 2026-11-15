@@ -44,6 +44,17 @@ def make_fills(n_markets=30, n_wallets=40, n_fills=4000, days=42, seed=0) -> tup
     return fills, markets
 
 
+IMPACT_PARAMS = {"a": float(np.log(0.01)), "b": 0.5, "c": -0.4}
+
+
+@pytest.fixture(autouse=True)
+def fitted_impact(monkeypatch):
+    """Tests never read data/derived: the fitted impact model gets fixed parameters."""
+    import common.execution as ex
+
+    monkeypatch.setattr(ex, "fitted_params", lambda: IMPACT_PARAMS)
+
+
 @pytest.fixture
 def synthetic():
     return make_fills()
