@@ -26,6 +26,8 @@ def score_window(w: Window, markets: pl.DataFrame | None = None, fills: pl.LazyF
     st = wallet_stats(ev).with_columns(
         is_mm=(pl.col("maker_share") >= s.mm_maker_share) & (pl.col("two_sided_share") >= s.mm_two_sided_share))
     elig = st.filter((pl.col("n_resolved") >= s.min_resolved_trades) & (pl.col("n_events") >= s.min_events))
+    if elig.height < s.get("min_tested", 1):   # too few wallets to test (thin early periods): skip
+        return None
     ev_e = event_returns(ev.join(elig.select("wallet"), on="wallet", how="semi"))
     ps = skill_pvalue(ev_e, s.n_draws, seed=cfg.seed + w.window_id).rename({"p_value": "p_sign", "p_mc": "p_sign_mc"})
     pf = fair_price_pvalue(ev_e, s.n_draws, seed=cfg.seed + 1000 + w.window_id)
@@ -63,6 +65,10 @@ def run(windows: list[Window] | None = None) -> pl.DataFrame:
         ev = wallet_events(w, "form", markets)
         write_derived(ev, f"events_form_w{w.window_id}")
         sc = score_window(w, markets, events=ev)
+        if sc is None:
+            print(f"window {w.window_id} ({w.form_start}..{w.form_end}): skipped, fewer than "
+                  f"{load_config().skill.get('min_tested', 1)} eligible wallets")
+            continue
         n_sel = sc["selected"].sum()
         print(f"window {w.window_id} ({w.form_start}..{w.form_end}): {sc.height:,} eligible, "
               f"{sc['is_mm'].sum():,} MM, {n_sel} selected "

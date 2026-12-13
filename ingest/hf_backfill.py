@@ -100,9 +100,14 @@ def scope_sql(cfg=None) -> str:
     s = (cfg or load_config()).scope
     crypto = (f"regexp_matches(market_slug, '{s.crypto.asset_prefix}') "
               f"AND NOT regexp_matches(market_slug, '{s.crypto.exclude_slug}')")
+    other = ""
+    if s.get("other"):   # optional third scope: every other market except crypto-asset and intraday ones
+        other = (f"WHEN NOT regexp_matches(market_slug, '{s.crypto.asset_prefix}') "
+                 f"AND NOT regexp_matches(market_slug, '{s.other.exclude_slug}') THEN 'other'")
     return f"""CASE
       WHEN {crypto} THEN 'crypto'
       WHEN regexp_matches(market_slug, '{s.sports.game_slug}') THEN 'sports'
+      {other}
     END"""
 
 

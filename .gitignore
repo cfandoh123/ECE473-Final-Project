@@ -6,3 +6,6 @@ data/
 report/out/
 *.egg-info/
 .DS_Store
+data_long/
+report/out_long/
+report/out_long_all/

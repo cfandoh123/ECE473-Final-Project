@@ -18,7 +18,8 @@ PARTITIONED = {"fills", "book_snapshots", "leaderboard_snapshots"}
 
 
 def _base(kind: str = "clean") -> Path:
-    p = load_config().data_dir / kind
+    cfg = load_config()
+    p = cfg.data_dir / cfg.paths.get(kind, kind)   # paths.derived can name another output folder
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -53,6 +54,9 @@ def scan_table(name: str, start: dt.date | str | None = None, end: dt.date | str
     if name not in PARTITIONED:
         return pl.scan_parquet(path)
     lf = pl.scan_parquet(path / "date=*" / "*.parquet", hive_partitioning=True)
+    use = load_config().scope.get("use") if name == "fills" else None
+    if use:                                          # scope.use: analyse only these scopes
+        lf = lf.filter(pl.col("scope").is_in(list(use)))
     if start is not None:
         lf = lf.filter(pl.col("date") >= pl.lit(dt.date.fromisoformat(str(start))))
     if end is not None:

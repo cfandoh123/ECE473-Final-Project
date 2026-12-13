@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -57,7 +58,9 @@ class Config:
 
 @lru_cache(maxsize=4)
 def load_config(path: str | Path | None = None) -> Config:
-    p = Path(path) if path else ROOT / "config.yaml"
+    # COPYTRADE_CONFIG selects another config (e.g. config_long.yaml: longer period, own data folder)
+    path = path or os.environ.get("COPYTRADE_CONFIG")
+    p = (Path(path) if Path(path).is_absolute() else ROOT / path) if path else ROOT / "config.yaml"
     with open(p) as f:
         raw = yaml.safe_load(f)
     return Config(raw=_freeze(raw), path=p)
