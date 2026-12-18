@@ -1,6 +1,6 @@
 PY := .venv/bin/python
 
-.PHONY: setup ingest impact sample scores behavior sim figures report test collectors all
+.PHONY: setup ingest impact sample scores behavior sim test collectors all
 
 setup:
 	uv venv --python 3.11 .venv && uv pip install --python $(PY) -e ".[dev]"
@@ -38,10 +38,6 @@ sim:
 	$(PY) -m sim.overfit
 	$(PY) -m sim.crowding
 
-# 5. figures and result tables for the milestone write-up
-figures:
-	$(PY) -m report.figures.make_all
-
 test:
 	$(PY) -m pytest -q
 
@@ -51,4 +47,4 @@ collectors:
 	$(PY) -m ingest.collectors.books --loop &
 	$(PY) -m ingest.collectors.ws_trades &
 
-all: ingest impact scores behavior sim figures
+all: ingest impact scores behavior sim

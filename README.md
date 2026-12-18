@@ -2,8 +2,7 @@
 
 Does copying wallets selected by a skill test beat copying leaderboard, high-volume or random
 wallets, after delay, fees and price impact? And how do leaders change behaviour once followed?
-Project plan: `Polymarket Copy-Trading Project Plan.md`. Write-ups: `report/milestone1.md`,
-`report/milestone2.md`. What is done and left: `STATUS.md`.
+Project plan: `Polymarket Copy-Trading Project Plan.md`. What is done and left: `STATUS.md`.
 What is done and what is left: `STATUS.md` (update it with every change).
 
 ## Quick start
@@ -15,7 +14,6 @@ make impact         # download ~26 days of archived books, fit the impact model 
 make scores         # wallet scores, FDR selection, persistence, power        (~40 min)
 make behavior       # parents, splitting, copy intensity, leaderboard rebuild, event study, model
 make sim            # copy backtest: 19 windows x 6 delays x 4 sizes, all baselines, overfitting, crowding
-make figures        # report/out/*.png + *.csv
 make test           # 28 tests; RUN_NETWORK_TESTS=1 adds the raw-tape reconciliation
 ```
 
@@ -30,7 +28,6 @@ make test           # 28 tests; RUN_NETWORK_TESTS=1 adds the raw-tape reconcilia
 | `skill/` | Erik | per-event wallet payoffs, two skill nulls, FDR selection, persistence, power |
 | `sim/` | Erik | copy signals, vectorised engine, baselines, grid, capacity, bootstrap CIs, overfitting checks |
 | `behavior/` | Glen | parent orders, splitting metrics, copy intensity, leaderboard rebuild, event study, model |
-| `report/` | all | figures script and milestone write-up |
 
 All data lives under `data/` (gitignored): `raw/` (archive, Gamma cache, live recordings),
 `clean/` (contract tables), `derived/` (stage outputs). Every derived table is rebuilt by a script.

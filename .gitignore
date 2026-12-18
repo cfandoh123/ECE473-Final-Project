@@ -3,9 +3,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 data/
-report/out/
+report/
+reports/
 *.egg-info/
 .DS_Store
 data_long/
-report/out_long/
-report/out_long_all/

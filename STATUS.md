@@ -13,9 +13,8 @@ The full pipeline runs end to end on Jan 1 – Oct 31, 2026, from raw fills to c
 **Done**
 
 - We agreed the shared data tables and keep all dates and settings in `config.yaml`.
-- One command per stage rebuilds everything (`make ingest`, `impact`, `scores`, `behavior`, `sim`, `figures`).
+- One command per stage rebuilds everything (`make ingest`, `impact`, `scores`, `behavior`, `sim`).
 - The test suite passes (28 tests, plus one network test that runs on request).
-- Write-ups: `report/milestone1.md` (Jan – Apr) and `report/milestone2.md` (Jan – Oct, current numbers), with figures in `report/out/`.
 - Every stage was rerun on Jan 1 – Oct 31 with the fitted impact model.
 
 **Left**
@@ -75,8 +74,6 @@ The full pipeline runs end to end on Jan 1 – Oct 31, 2026, from raw fills to c
 
 ## Current results
 
-Full tables are in `report/milestone2.md`.
-
 - The test selects 8–66 wallets per window out of 25–47k.
 - Selected wallets make money in the following window in all 19 windows (+3.8% pooled), well above top-PnL (+1.0%) and top-volume (+0.8%) wallets.
 - Copying loses money for every strategy at every delay and size: −4.8% for selected wallets at a 2-second delay and $100, −11.5% at 10 minutes. Capacity is zero.
@@ -90,7 +87,7 @@ Newest first. One line per change.
 
 | Date | Who | What changed |
 | --- | --- | --- |
-| Nov 12 | All | Milestone II: fills through Oct 31 (v2 archive), slug scope, fitted impact, fee check, robustness rules, overfitting checks, leaderboard rebuild, event study. All results rerun; write-up in `report/milestone2.md`. |
+| Nov 12 | All | Milestone II: fills through Oct 31 (v2 archive), slug scope, fitted impact, fee check, robustness rules, overfitting checks, leaderboard rebuild, event study. All results rerun. |
 | Nov 8 | Glen | Added this status file. No new code since the Oct 30 commit. |
 | Oct 30 | All | Committed the Milestone I pipeline, results and write-up. |
 | Oct 29 | All | Submitted the Milestone I update. |
